@@ -68,12 +68,16 @@ jobs:
     # - 호출한 워크플로우에서 runner 입력값으로 덮어쓸 수 있음
     # - 같은 저장소의 릴리즈는 하나씩 실행하고, 진행 중인 릴리즈는 취소하지 않음
     #   (호출 쪽 release-<저장소> 그룹과 겹치면 교착되므로 release-job- 을 붙임)
+    # - shell: bash 를 명시해야 pipefail 이 켜짐 (생략하면 bash -e 만 적용됨)
     # =========================================================================
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 120
     concurrency:
       group: release-job-${{ github.repository }}
       cancel-in-progress: false
+    defaults:
+      run:
+        shell: bash
 
     steps:
       # =======================================================================
