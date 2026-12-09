@@ -271,8 +271,7 @@ build:
                   ┌───────────────────┘
                   v
 ┌──────────────────────────────────┐
-│   scripts/generate_release_    │
-│   notes.sh (Bash script)         │
+│ scripts/generate_release_notes.sh│
 │                                  │
 │  - Find previous tag             │
 │  - Collect commits               │
@@ -438,7 +437,8 @@ git tag v1.0.0          # 정식 release
 개발은 `main`에서 진행하고, 배포는 `vX.Y.Z` 태그 푸시로 수행합니다.  
 `vX.Y.Z` 태그를 푸시하면 `move-major-tag.yml`이 `vX` 태그를 같은 커밋으로 자동 이동합니다.  
 호출 측은 `@v1`처럼 이동 태그를 지정하여 호환되는 최신 버전을 사용합니다.  
-`-rc`, `-beta` 같은 사전 릴리즈 태그는 이동 태그를 변경하지 않습니다.
+`-rc`, `-beta` 같은 사전 릴리즈 태그는 이동 태그를 변경하지 않습니다.  
+고정 태그 `vX.Y.Z`는 한번 푸시하면 옮기지 않으며, 고칠 것이 있으면 다음 번호로 새로 찍습니다.
 
 이동 태그를 이전 버전으로 되돌리려면 다음 명령을 실행하세요.
 
