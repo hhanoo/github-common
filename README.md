@@ -443,7 +443,7 @@ git tag v1.0.0          # 정식 release
 이동 태그를 이전 버전으로 되돌리려면 다음 명령을 실행하세요.
 
 ```bash
-git tag -f v1 vX.Y.Z && git push -f origin v1
+git tag -f v1 'vX.Y.Z^{}' && git push -f origin v1
 ```
 
 ---

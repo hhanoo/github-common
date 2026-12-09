@@ -19,11 +19,22 @@ permissions:
 jobs:
   move:
     runs-on: ubuntu-latest
+    concurrency:
+      group: move-major-tag
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
 
       - name: Move major tag
         run: |
           MAJOR=$(bash scripts/major_tag.sh "${GITHUB_REF_NAME}") || exit 0
+          LATEST=$(git tag -l "${MAJOR}.*.*" | grep -v -- '-' | sort -V | tail -1)
+          if [[ "${GITHUB_REF_NAME}" != "${LATEST}" ]]; then
+            echo "${GITHUB_REF_NAME} is not the latest ${MAJOR} release (${LATEST}); skip"
+            exit 0
+          fi
           git tag -f "${MAJOR}" "${GITHUB_SHA}"
           git push -f origin "refs/tags/${MAJOR}"
