@@ -15,6 +15,8 @@ GitHub Actions 기반의 재사용 가능한 공용 워크플로우
 - [워크플로우](#워크플로우)
   - [Docker Build](#docker-build)
   - [Release](#release)
+- [버전 정책](#버전-정책)
+- [패키지 버전 검사](#패키지-버전-검사)
 - [라이선스](#라이선스)
 - [Maintainer](#maintainer)
 
@@ -24,7 +26,7 @@ GitHub Actions 기반의 재사용 가능한 공용 워크플로우
 
 ### 목적
 
-`github-common`은 여러 저장소에서 공통으로 사용할 수 있는 GitHub Actions 워크플로우와 Composite Action을 제공하는 공용 저장소입니다.
+`github-common`은 여러 저장소에서 공통으로 사용할 수 있는 GitHub Actions 워크플로우를 제공하는 공용 저장소입니다.
 
 - Docker 이미지 빌드 및 Docker Hub 푸시를 자동화
 - 릴리즈 노트 생성과 GitHub Release 생성을 자동화
@@ -33,7 +35,8 @@ GitHub Actions 기반의 재사용 가능한 공용 워크플로우
 ### 주요 구성요소
 
 - **Reusable Workflow** (YAML): Docker 빌드/푸시, 릴리즈 생성을 오케스트레이션
-- **Composite Action** (YAML + Bash): 커밋 기반 릴리즈 노트 생성
+- **Script** (Bash): 커밋 기반 릴리즈 노트 생성, 패키지 버전 검사, 이동 태그 계산
+- **Self-managed Workflow** (YAML): 이동 태그 자동 갱신(`move-major-tag.yml`), 자체 검사(`ci.yml`)
 
 ---
 
@@ -42,13 +45,17 @@ GitHub Actions 기반의 재사용 가능한 공용 워크플로우
 ```
 github-common/
 ├── .github/
-│   ├── actions/
-│   │   └── generate-release-notes/
-│   │       ├── action.yml                  # Composite Action 정의
-│   │       └── generate_release_notes.sh   # 릴리즈 노트 생성 스크립트
+│   ├── dependabot.yml                  # Actions 버전 월간 갱신
 │   └── workflows/
-│       ├── docker-build-reusable.yml       # Docker 빌드/푸시 워크플로우
-│       └── release-reusable.yml            # 릴리즈 생성 워크플로우
+│       ├── docker-build-reusable.yml   # Docker 빌드/푸시 워크플로우
+│       ├── release-reusable.yml        # 릴리즈 생성 워크플로우
+│       ├── move-major-tag.yml          # vX 이동 태그 자동 갱신
+│       └── ci.yml                      # actionlint, shellcheck, 시험
+├── scripts/
+│   ├── generate_release_notes.sh       # 릴리즈 노트 생성
+│   ├── check_package_versions.sh       # package.xml 버전 검사
+│   └── major_tag.sh                    # vX.Y.Z → vX 계산
+├── tests/                              # 스크립트 시험
 └── README.md
 ```
 
@@ -110,11 +117,11 @@ Docker 이미지를 빌드하고 Docker Hub에 푸시하는 재사용 워크플�
 ]
 ```
 
-| 필드      | 설명                                    |
-| --------- | --------------------------------------- |
-| `tag`     | Docker Hub 이미지 태그                  |
-| `repo`    | Docker Hub 레지스트리 (`username/repo`) |
-| `path`    | Dockerfile이 위치한 디렉토리 경로 (변경 감지 및 빌드 컨텍스트로 사용) |
+| 필드   | 설명                                                                  |
+| ------ | --------------------------------------------------------------------- |
+| `tag`  | Docker Hub 이미지 태그                                                |
+| `repo` | Docker Hub 레지스트리 (`username/repo`)                               |
+| `path` | Dockerfile이 위치한 디렉토리 경로 (변경 감지 및 빌드 컨텍스트로 사용) |
 
 </details>
 
@@ -182,7 +189,7 @@ jobs:
   build:
     needs: detect-changes
     if: needs.detect-changes.outputs.has_images == 'true'
-    uses: hhanoo/github-common/.github/workflows/docker-build-reusable.yml@main
+    uses: hhanoo/github-common/.github/workflows/docker-build-reusable.yml@v1
     with:
       images: ${{ needs.detect-changes.outputs.matrix }}
     secrets:
@@ -228,7 +235,7 @@ GitHub Actions 탭에서 **Run workflow**로 실행합니다.
 
 ```yaml
 build:
-  uses: hhanoo/github-common/.github/workflows/docker-build-reusable.yml@main
+  uses: hhanoo/github-common/.github/workflows/docker-build-reusable.yml@v1
   with:
     images: ${{ needs.detect-changes.outputs.matrix }}
     runner: ubuntu-24.04
@@ -264,8 +271,8 @@ build:
                   ┌───────────────────┘
                   v
 ┌──────────────────────────────────┐
-│     generate-release-notes       │
-│     (Composite Action)           │
+│   scripts/generate_release_    │
+│   notes.sh (Bash script)         │
 │                                  │
 │  - Find previous tag             │
 │  - Collect commits               │
@@ -296,9 +303,7 @@ permissions:
 
 jobs:
   release:
-    uses: hhanoo/github-common/.github/workflows/release-reusable.yml@main
-    with:
-      runner: ubuntu-22.04 # 선택사항 (기본값: ubuntu-22.04)
+    uses: hhanoo/github-common/.github/workflows/release-reusable.yml@v1
 ```
 
 태그를 푸시하면 자동으로 릴리즈가 생성됩니다.
@@ -409,7 +414,7 @@ Full Changelog: `v1.1.0...v1.2.0`
 ```yaml
 jobs:
   release:
-    uses: hhanoo/github-common/.github/workflows/release-reusable.yml@main
+    uses: hhanoo/github-common/.github/workflows/release-reusable.yml@v1
     with:
       runner: ubuntu-24.04
 ```
@@ -425,6 +430,47 @@ git tag v1.0.0          # 정식 release
 ```
 
 </details>
+
+---
+
+## 버전 정책
+
+개발은 `main`에서 진행하고, 배포는 `vX.Y.Z` 태그 푸시로 수행합니다.  
+`vX.Y.Z` 태그를 푸시하면 `move-major-tag.yml`이 `vX` 태그를 같은 커밋으로 자동 이동합니다.  
+호출 측은 `@v1`처럼 이동 태그를 지정하여 호환되는 최신 버전을 사용합니다.  
+`-rc`, `-beta` 같은 사전 릴리즈 태그는 이동 태그를 변경하지 않습니다.
+
+이동 태그를 이전 버전으로 되돌리려면 다음 명령을 실행하세요.
+
+```bash
+git tag -f v1 vX.Y.Z && git push -f origin v1
+```
+
+---
+
+## 패키지 버전 검사
+
+릴리즈 워크플로우는 태그 푸시 시 모든 `package.xml`의 `<version>`을 이전 정식 릴리즈 태그의 버전과 비교합니다.
+
+**실패 조건**
+
+- `<version>`이 이전 정식 릴리즈 태그의 버전(`v` 제외)과 같은 `package.xml`이 존재하는 경우
+
+**건너뛰는 경우**
+
+- 푸시한 태그가 `-rc`, `-beta` 같은 사전 릴리즈 태그인 경우
+- 이전 정식 릴리즈 태그(`vX.Y.Z`, 하이픈 없음)가 없는 경우
+- 저장소에 `package.xml`이 없는 경우
+
+실패한 뒤 버전을 올려 같은 태그를 다시 찍으려면 다음 명령을 실행하세요.
+
+```bash
+git tag -d vX.Y.Z
+git push origin :refs/tags/vX.Y.Z
+# package.xml 버전을 올려 커밋한 뒤
+git tag vX.Y.Z
+git push origin vX.Y.Z
+```
 
 ---
 
