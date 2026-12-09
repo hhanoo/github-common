@@ -1,0 +1,33 @@
+# =============================================================================
+# 자체 검사
+#
+# 목적:
+#   - 워크플로 문법(actionlint), 셸 스크립트(shellcheck), 단위 시험 실행
+# =============================================================================
+name: CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # actionlint 1.7.12가 job.workflow_repository/workflow_sha 컨텍스트를 아직 모르므로 두 경고만 제외
+      - name: actionlint
+        run: |
+          bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.12/scripts/download-actionlint.bash) 1.7.12
+          ./actionlint -color -ignore 'property "workflow_(repository|sha)" is not defined'
+
+      - name: shellcheck
+        run: shellcheck scripts/*.sh tests/*.sh
+
+      - name: Tests
+        run: |
+          git config --global user.name ci
+          git config --global user.email ci@example.invalid
+          for t in tests/test_*.sh; do bash "$t"; done

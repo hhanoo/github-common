@@ -1,0 +1,29 @@
+# =============================================================================
+# 이동 태그 자동 갱신
+#
+# 목적:
+#   - vX.Y.Z 태그가 푸시되면 vX 태그를 같은 커밋으로 이동
+#
+# 참고:
+#   - 사전 릴리즈 태그(-rc, -beta 등)는 트리거되지 않음
+# =============================================================================
+name: Move Major Tag
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: write
+
+jobs:
+  move:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Move major tag
+        run: |
+          MAJOR=$(bash scripts/major_tag.sh "${GITHUB_REF_NAME}") || exit 0
+          git tag -f "${MAJOR}" "${GITHUB_SHA}"
+          git push -f origin "refs/tags/${MAJOR}"
