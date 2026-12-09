@@ -324,6 +324,7 @@ Actions 탭의 **Run workflow** 버튼으로 버전 계산, 버전 파일 수정
 
 ```yaml
 name: Release
+run-name: "${{ github.event_name == 'push' && format('Tag release {0}', github.ref_name) || inputs['e.g. 1.5.0'] != '' && format('Manual release: version {0}', inputs['e.g. 1.5.0']) || format('Manual release: {0} bump', (startsWith(inputs['from latest tag'], 'major') && 'major' || startsWith(inputs['from latest tag'], 'minor') && 'minor' || 'patch')) }}"
 
 on:
   push:
@@ -331,13 +332,16 @@ on:
       - "v*"
   workflow_dispatch:
     inputs:
-      bump:
-        description: 올릴 버전 자리
+      "from latest tag":
+        description: "Bump type"
         type: choice
-        options: [patch, minor, major]
-        default: patch
-      version:
-        description: 정확한 버전 X.Y.Z (v 제외, 비우면 bump 사용)
+        options:
+          - "patch: fix (1.2.3 → 1.2.4)"
+          - "minor: feature (1.2.3 → 1.3.0)"
+          - "major: breaking (1.2.3 → 2.0.0)"
+        default: "patch: fix (1.2.3 → 1.2.4)"
+      "e.g. 1.5.0":
+        description: "Exact version (optional)"
         type: string
         required: false
 
@@ -352,8 +356,8 @@ jobs:
   release:
     uses: hhanoo/github-common/.github/workflows/release-reusable.yml@v1
     with:
-      bump: ${{ inputs.bump }}
-      version: ${{ inputs.version }}
+      bump: ${{ startsWith(inputs['from latest tag'], 'major') && 'major' || startsWith(inputs['from latest tag'], 'minor') && 'minor' || 'patch' }}
+      version: ${{ inputs['e.g. 1.5.0'] }}
 ```
 
 #### 입력
@@ -366,6 +370,9 @@ jobs:
 | `test`    | `false`         | `true`이면 빌드 검증 뒤 `colcon test` 실행              |
 
 `bump`와 `version`은 버튼 실행에서만 쓰며, 태그 푸시에서는 무시합니다.
+
+호출 워크플로우의 버튼 입력 이름(`from latest tag`, `e.g. 1.5.0`)은 버튼 창에서 칸 아래 안내 문구로 보이도록 지은 것입니다. 호출 워크플로우는 선택한 항목의 첫 단어를 `bump`로, 직접 입력한 값을 `version`으로 넘깁니다.  
+명령줄에서는 `gh workflow run release.yml -f "from latest tag=minor: feature (1.2.3 → 1.3.0)"`처럼 항목 문구 전체를 넘깁니다.
 
 #### 실행 순서
 
@@ -415,6 +422,7 @@ import-deps() {
 
 푸시 전에 실패하면(버전 계산, 버전 검사, 빌드 검증) 아무것도 푸시되지 않으므로 원인을 고치고 버튼을 다시 누르면 됩니다.  
 푸시 중 기본 브랜치가 바뀌어 거절되어도 `--atomic`이므로 태그가 올라가지 않습니다.  
+버튼을 연달아 눌러 앞 실행이 끝나기 전에 다음 실행이 대기하면, 다음 실행은 버튼을 누른 시점의 커밋으로 작업하므로 푸시에서 거절되고 아무것도 바뀌지 않습니다. 앞 실행이 끝난 뒤 버튼을 다시 누르세요.  
 버튼 실행에서 푸시 뒤 단계(릴리즈 생성)가 실패하면 커밋과 태그는 이미 올라가 있습니다. 버튼을 다시 누르면 다음 patch 버전이 새로 만들어지고 Re-run은 "Tag already exists" 오류로 실패합니다.  
 이때는 이미 올라간 태그에 `gh release create vX.Y.Z --title vX.Y.Z --generate-notes` 또는 GitHub의 Releases 화면으로 릴리즈를 직접 만드세요.  
 태그 푸시 실행이 빌드 검증에서 실패한 경우도 태그는 남아 있으므로 Re-run으로 릴리즈를 만드세요.  
