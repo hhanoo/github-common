@@ -2,19 +2,23 @@
 # 재사용 가능한 릴리즈 워크플로우
 #
 # 목적:
-#   - 호출한 워크플로우의 태그 기준으로 커스텀 릴리즈 노트를 생성
-#   - 생성된 노트를 사용해 GitHub Release를 생성
+#   - 버튼 실행(workflow_dispatch) : 버전 계산, 버전 파일 수정, 커밋, 태그, 빌드 검증 뒤 한 번에 푸시
+#   - 태그 푸시 실행(push) : 푸시된 태그로 패키지 버전 검사와 빌드 검증
+#   - 두 경우 모두 커스텀 릴리즈 노트를 생성하고 GitHub Release를 생성
 #
 # 입력:
 #   - workflow_call로 전달된 실행 컨텍스트(github.ref, GITHUB_TOKEN 등)
+#   - runner, bump, version, test (아래 inputs 참고)
 #
 # 출력:
 #   - GitHub Release 생성
 #   - RELEASE_NOTES.md를 기반으로 한 릴리즈 설명 등록
+#   - 실행 요약 : 버전, 버전 파일 변경 내역, 빌드 검증 결과
 #
 # 참고:
 #   - 이 파일은 workflow_call 기반 reusable workflow임
 #   - 호출한 저장소와 같은 커밋의 공용 저장소를 체크아웃해 scripts/ 의 스크립트를 실행함
+#   - 버튼 실행과 태그 푸시는 github.event_name 으로 구분함
 # =============================================================================
 name: Reusable Release
 
@@ -22,6 +26,7 @@ name: Reusable Release
 # 워크플로우 실행 조건
 # - 다른 워크플로우에서 workflow_call로 호출될 때 실행
 # - 필요 시 호출 측에서 runner 라벨을 입력값으로 전달 가능
+# - bump, version 은 버튼 실행에서만 쓰며, 태그 푸시에서는 무시함
 # =============================================================================
 on:
   workflow_call:
@@ -31,11 +36,26 @@ on:
         required: false
         type: string
         default: ubuntu-latest
+      bump:
+        description: Version part to bump on a button run (patch, minor, major; empty means patch)
+        required: false
+        type: string
+        default: patch
+      version:
+        description: Exact version X.Y.Z for a button run (overrides bump when set)
+        required: false
+        type: string
+        default: ""
+      test:
+        description: Run colcon test after the build verification
+        required: false
+        type: boolean
+        default: false
 
 # =============================================================================
 # 권한 설정
 # - contents: write
-#   → GitHub Release 생성/수정에 필요한 권한
+#   → GitHub Release 생성/수정, 버튼 실행의 커밋과 태그 푸시에 필요한 권한
 # =============================================================================
 permissions:
   contents: write
@@ -46,18 +66,26 @@ jobs:
     # 실행 환경
     # - 기본값은 ubuntu-latest (현재 Ubuntu 24.04)
     # - 호출한 워크플로우에서 runner 입력값으로 덮어쓸 수 있음
+    # - 같은 저장소의 릴리즈는 하나씩 실행하고, 진행 중인 릴리즈는 취소하지 않음
+    #   (호출 쪽 release-<저장소> 그룹과 겹치면 교착되므로 release-job- 을 붙임)
     # =========================================================================
     runs-on: ${{ inputs.runner }}
+    timeout-minutes: 120
+    concurrency:
+      group: release-job-${{ github.repository }}
+      cancel-in-progress: false
 
     steps:
       # =======================================================================
       # 1단계: 전체 Git 히스토리와 태그까지 체크아웃
       # - 이전 태그와 현재 태그를 비교하려면 shallow clone 이 아닌 전체 이력이 필요함
+      # - 버튼 실행의 푸시는 여기서 저장한 GITHUB_TOKEN 인증을 사용함
       # =======================================================================
       - name: Checkout source # Get full git history (전체 Git 히스토리 가져오기)
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          fetch-tags: true
 
       # =======================================================================
       # 2단계: 공용 저장소 체크아웃
@@ -72,12 +100,52 @@ jobs:
           persist-credentials: false
 
       # =======================================================================
-      # 3단계: 현재 태그 이름 추출
+      # 3단계(버튼 실행): 버전 결정, 버전 파일 수정, 로컬 커밋과 태그
+      # - 저장소 기본 브랜치에서만 실행함
+      # - version 입력이 있으면 그 값을, 없으면 bump(빈 값이면 patch)로 계산
+      # - 버전 파일이 바뀐 경우에만 커밋하며, 푸시는 빌드 검증 뒤에 함
+      # =======================================================================
+      - name: Set release version # Bump versions, commit and tag locally (버전 수정, 로컬 커밋과 태그)
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          BUMP: ${{ inputs.bump }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [[ "${GITHUB_REF_NAME}" != "${DEFAULT_BRANCH}" ]]; then
+            echo "[ERROR] Run this workflow on the default branch (${DEFAULT_BRANCH})"
+            exit 1
+          fi
+
+          OUT="$(bash .github-common/scripts/next_version.sh "${VERSION:-${BUMP:-patch}}")"
+          mapfile -t V <<< "${OUT}"
+          NEW="${V[0]}"
+          PREV="${V[1]:-}"
+
+          bash .github-common/scripts/bump_versions.sh "${PREV}" "${NEW}" | tee "${RUNNER_TEMP}/bump.log"
+          if ! git diff --quiet; then
+            git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -q -a -m "[chore] Bump package versions to ${NEW}"
+          fi
+          git tag "v${NEW}"
+          echo "TAG_NAME=v${NEW}" >> "$GITHUB_ENV"
+
+          {
+            echo "- Version: v${NEW} (previous: ${PREV:-none})"
+            sed 's/^/- /' "${RUNNER_TEMP}/bump.log"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # =======================================================================
+      # 3단계(태그 푸시): 현재 태그 이름 추출
       # - github.ref 예: refs/tags/v1.2.0
       # - 실제 태그명만 TAG_NAME 환경변수에 저장
       # =======================================================================
       - name: Set tag name # Extract tag name (태그 이름 추출)
-        run: echo "TAG_NAME=${GITHUB_REF#refs/tags/}" >> "$GITHUB_ENV"
+        if: github.event_name == 'push'
+        run: |
+          echo "TAG_NAME=${GITHUB_REF#refs/tags/}" >> "$GITHUB_ENV"
+          echo "- Version: ${GITHUB_REF#refs/tags/}" >> "$GITHUB_STEP_SUMMARY"
 
       # =======================================================================
       # 4단계: 패키지 버전 검사
@@ -89,7 +157,70 @@ jobs:
         run: bash .github-common/scripts/check_package_versions.sh
 
       # =======================================================================
-      # 5단계: 커스텀 릴리즈 노트 생성
+      # 5단계: 빌드 검증에 쓸 이미지 선택
+      # - docker_images 의 이미지 목록(공개 저장소)을 토큰 없이 받음
+      # - mode : skip(build 함수 없음), pull(Docker Hub 이미지), build(Dockerfile 빌드)
+      # =======================================================================
+      - name: Select build image
+        id: image
+        run: |
+          curl -fsSL --retry 3 -o "${RUNNER_TEMP}/docker-images.json" \
+            https://raw.githubusercontent.com/hhanoo/docker_images/main/.github/docker-images.json
+          OUT="$(bash .github-common/scripts/select_build_image.sh "${GITHUB_REPOSITORY}" "${RUNNER_TEMP}/docker-images.json")"
+          echo "${OUT}" >> "$GITHUB_OUTPUT"
+          if grep -qx 'mode=skip' <<< "${OUT}"; then
+            echo "- Build verification skipped: no build function in docker/commands.sh" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # =======================================================================
+      # 6단계: 빌드 검증
+      # - 저장소를 /ros2_ws 에 마운트하고 entrypoint.sh 를 거치지 않고 commands.sh 를 불러옴
+      # - commands.sh 는 엄격 모드 전에 불러오고, build 는 조건문 밖에서 호출해 set -e 가 적용되게 함
+      # - git 에 없는 docker/config.sh 는 빈 파일로 두어 build 끝의 source-config 가 실패하지 않게 함
+      # - 컨테이너가 root 로 만든 파일은 끝날 때 작업 폴더 소유자로 되돌림 (self-hosted runner 정리용)
+      # - 실패하면 이후 단계(푸시, 릴리즈)를 실행하지 않음
+      # =======================================================================
+      - name: Verify build
+        if: steps.image.outputs.mode != 'skip'
+        env:
+          MODE: ${{ steps.image.outputs.mode }}
+          IMAGE: ${{ steps.image.outputs.image }}
+          RUN_TESTS: ${{ inputs.test }}
+        run: |
+          if [[ "${MODE}" == pull ]]; then
+            docker pull "${IMAGE}"
+          else
+            docker build -t "${IMAGE}" -f docker/Dockerfile docker
+          fi
+          [[ -f docker/config.sh ]] || touch docker/config.sh
+          docker run --rm -v "$PWD:/ros2_ws" -w /ros2_ws -e RUN_TESTS --entrypoint bash "${IMAGE}" -c '
+            source /ros2_ws/docker/commands.sh
+            set -eo pipefail
+            trap "chown -R --reference=/ros2_ws /ros2_ws || true" EXIT
+            if declare -F import-deps > /dev/null; then
+              import-deps
+            fi
+            build
+            if [[ "${RUN_TESTS}" == true ]]; then
+              colcon test
+              colcon test-result --verbose
+            fi
+          '
+          echo "- Build verification passed: ${MODE} (${IMAGE})" >> "$GITHUB_STEP_SUMMARY"
+
+      # =======================================================================
+      # 7단계(버튼 실행): 버전 커밋과 태그를 한 번에 푸시
+      # - --atomic 이므로 기본 브랜치가 그 사이 바뀌어 거절되면 태그도 올라가지 않음
+      # - 재시도나 강제 푸시를 하지 않고 그대로 실패시킴
+      # =======================================================================
+      - name: Push version commit and tag
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: git push --atomic origin "HEAD:refs/heads/${DEFAULT_BRANCH}" "refs/tags/${TAG_NAME}"
+
+      # =======================================================================
+      # 8단계: 커스텀 릴리즈 노트 생성
       # - 공용 스크립트로 RELEASE_NOTES.md를 생성
       # =======================================================================
       - name: Generate release notes
@@ -98,7 +229,7 @@ jobs:
         run: bash .github-common/scripts/generate_release_notes.sh
 
       # =======================================================================
-      # 6단계: GitHub Release 생성
+      # 9단계: GitHub Release 생성
       # - GitHub CLI(gh)를 이용해 릴리즈 생성
       # - 생성한 RELEASE_NOTES.md를 설명으로 사용
       # - 태그에 -beta 또는 -rc가 들어가면 pre-release로 처리
