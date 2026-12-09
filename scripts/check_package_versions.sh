@@ -26,12 +26,13 @@ if [[ -z "${TAG_NAME:-}" ]]; then
   exit 1
 fi
 
-if [[ "${TAG_NAME}" == *-* ]]; then
+if [[ "${TAG_NAME}" == *-rc* || "${TAG_NAME}" == *-beta* ]]; then
   echo "[INFO] Skip package version check: ${TAG_NAME} is a pre-release"
   exit 0
 fi
 
-PREV_TAG="$(git describe --tags --abbrev=0 "${TAG_NAME}^" 2> /dev/null || true)"
+# 정식 릴리즈 태그만 기준으로 삼는다 (v1 같은 이동 태그와 rc 태그가 기준이 되면 검사가 무력화됨)
+PREV_TAG="$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude '*-*' "${TAG_NAME}^" 2> /dev/null || true)"
 if [[ -z "${PREV_TAG}" ]]; then
   echo "[INFO] Skip package version check: no previous tag before ${TAG_NAME}"
   exit 0

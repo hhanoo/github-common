@@ -77,9 +77,25 @@ test_ignores_untracked() {
   run v1.1.0; expect_rc 0
 }
 
+test_ignores_moving_major_tag() {
+  new_repo moving
+  pkg pkg_a/package.xml 1.0.0; pkg pkg_b/package.xml 1.0.0; commit one; git tag v1.0.0; git tag -a v1 -m v1
+  pkg pkg_a/package.xml 1.1.0; commit two; git tag v1.1.0
+  run v1.1.0; expect_rc 1; expect_out "pkg_b/package.xml"
+}
+
+test_compares_with_last_stable_release() {
+  new_repo stable
+  pkg pkg_a/package.xml 1.0.0; commit one; git tag v1.0.0
+  commit two; git tag v1.1.0-rc1
+  commit three; git tag v1.1.0
+  run v1.1.0; expect_rc 1; expect_out "same as v1.0.0"
+}
+
 for t in test_pass_when_bumped test_fail_when_not_bumped test_external_package_passes \
          test_skip_no_previous_tag test_skip_prerelease test_skip_no_package_xml \
-         test_ignores_untracked; do
+         test_ignores_untracked \
+         test_ignores_moving_major_tag test_compares_with_last_stable_release; do
   ( "${t}" ) || { echo "FAIL: ${t}"; exit 1; }
   echo "ok ${t}"
 done
