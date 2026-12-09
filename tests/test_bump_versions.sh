@@ -54,6 +54,13 @@ test_pyproject() {
   expect_file pyproject.toml $'[project]\nname = "p"\nversion = "1.2.4"'
 }
 
+test_pyproject_only_project_table() {
+  new_repo pyprojtable
+  put pyproject.toml $'[tool.poetry.dependencies.foo]\nversion = "1.2.3"\n\n[project]\nname = "p"\nversion = "1.2.3"\n\n[tool.x]\nversion = "1.2.3"'; commit one
+  run 1.2.3 1.2.4; expect_rc 0
+  expect_file pyproject.toml $'[tool.poetry.dependencies.foo]\nversion = "1.2.3"\n\n[project]\nname = "p"\nversion = "1.2.4"\n\n[tool.x]\nversion = "1.2.3"'
+}
+
 test_qt_pro() {
   new_repo qt
   put x/x.pro $'QT += core\nVERSION = 1.2.3'; commit one
@@ -116,7 +123,7 @@ test_wrong_arg_count() {
   run 1.2.3; expect_rc 1; expect_out "[ERROR]"
 }
 
-for t in test_package_xml test_setup_py test_pyproject test_qt_pro test_cmake \
+for t in test_package_xml test_setup_py test_pyproject test_pyproject_only_project_table test_qt_pro test_cmake \
          test_keeps_other_versions test_ignores_untracked test_reports_changed_files \
          test_no_previous_version test_no_version_files test_wrong_arg_count; do
   ( "${t}" ) || { echo "FAIL: ${t}"; exit 1; }

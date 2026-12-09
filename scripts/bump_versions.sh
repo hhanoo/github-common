@@ -9,7 +9,7 @@
 # Targets (값이 이전 버전과 같은 것만 변경, 커밋은 하지 않음):
 #   - package.xml    : <version>
 #   - setup.py       : version=
-#   - pyproject.toml : version =
+#   - pyproject.toml : version = ([project], [tool.poetry] 표 안만)
 #   - *.pro          : VERSION =
 #   - CMakeLists.txt : project(... VERSION ...)
 #
@@ -48,7 +48,7 @@ while IFS= read -r f; do
   case "${f##*/}" in
     package.xml) re='(<version>\s*)([^<\s]*)(\s*</version>)' ;;
     setup.py) re='(\bversion\s*=\s*["\x27])([^"\x27]*)(["\x27])' ;;
-    pyproject.toml) re='(?m)(^version\s*=\s*["\x27])([^"\x27]*)(["\x27])' ;;
+    pyproject.toml) re='(?m)(^\[(?:project|tool\.poetry)\][^\n]*\n(?:(?!\[)[^\n]*\n)*?version\s*=\s*["\x27])([^"\x27]*)(["\x27])' ;;
     *.pro) re='(?m)(^VERSION\s*=\s*)(\S+)()' ;;
     CMakeLists.txt) re='(?s)(project\s*\([^)]*?\bVERSION\s+)([0-9][^\s)]*)()' ;;
     *) continue ;;
