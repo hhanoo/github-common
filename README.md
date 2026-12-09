@@ -250,7 +250,7 @@ build:
 
 ### Release
 
-태그 푸시 시 커밋 메시지를 분석하여 GitHub Release를 자동 생성하는 재사용 워크플로우입니다.
+태그 푸시 또는 Run workflow 버튼 실행 시 커밋 메시지를 분석하여 GitHub Release를 자동 생성하는 재사용 워크플로우입니다.
 
 ```
 ┌──────────────────────────────────┐
@@ -311,6 +311,111 @@ jobs:
 git tag v1.0.0
 git push origin v1.0.0
 ```
+
+</details>
+
+<details>
+<summary><b>버튼 릴리즈 (Run workflow)</b></summary>
+
+Actions 탭의 **Run workflow** 버튼으로 버전 계산, 버전 파일 수정, 커밋, 태그, 빌드 검증, 푸시, GitHub Release 생성을 한 번에 수행합니다.  
+버튼은 기본 브랜치에서만 동작하며, 다른 브랜치에서 실행하면 실패합니다.
+
+#### 호출 워크플로우 예시
+
+```yaml
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: 올릴 버전 자리
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+      version:
+        description: 정확한 버전 X.Y.Z (v 제외, 비우면 bump 사용)
+        type: string
+        required: false
+
+concurrency:
+  group: release-${{ github.repository }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    uses: hhanoo/github-common/.github/workflows/release-reusable.yml@v1
+    with:
+      bump: ${{ inputs.bump }}
+      version: ${{ inputs.version }}
+```
+
+#### 입력
+
+| 입력      | 기본값          | 설명                                                    |
+| --------- | --------------- | ------------------------------------------------------- |
+| `runner`  | `ubuntu-latest` | 릴리즈 job을 실행할 runner 라벨                         |
+| `bump`    | `patch`         | 올릴 자리(`patch`, `minor`, `major`), 빈 값이면 `patch` |
+| `version` | 빈 값           | 정확한 `X.Y.Z`(`v` 제외), 값이 있으면 `bump`보다 우선   |
+| `test`    | `false`         | `true`이면 빌드 검증 뒤 `colcon test` 실행              |
+
+`bump`와 `version`은 버튼 실행에서만 쓰며, 태그 푸시에서는 무시합니다.
+
+#### 실행 순서
+
+1. 기본 브랜치인지 확인합니다.
+2. 이전 정식 태그에서 새 버전을 계산합니다.
+3. 버전 파일을 수정하고, 바뀐 것이 있으면 github-actions[bot]이 `[chore] Bump package versions to X.Y.Z` 커밋을 만듭니다.
+4. `vX.Y.Z` 태그를 로컬에 만들고 패키지 버전 검사를 합니다.
+5. 빌드 검증을 합니다.
+6. 브랜치와 태그를 `git push --atomic` 한 번으로 푸시합니다.
+7. 릴리즈 노트를 만들고 GitHub Release를 생성합니다.
+
+**수정하는 버전 파일**
+
+이전 정식 태그의 버전과 같은 값만 새 버전으로 바꿉니다. git이 추적하는 파일만 대상입니다.
+
+| 파일             | 수정 위치                                |
+| ---------------- | ---------------------------------------- |
+| `package.xml`    | `<version>`                              |
+| `setup.py`       | `version=`                               |
+| `pyproject.toml` | `[project]`, `[tool.poetry]`의 `version` |
+| Qt `.pro`        | `VERSION =`                              |
+| `CMakeLists.txt` | `project(... VERSION ...)`               |
+
+#### 빌드 검증
+
+푸시 전에 `docker/commands.sh`의 `build()`를 컨테이너에서 실행합니다. 태그 푸시 실행에서도 같은 검증을 합니다.
+
+| 모드    | 조건                                                                                                             | 동작                          |
+| ------- | ---------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| `skip`  | `docker/commands.sh`에 `build()`가 없음                                                                          | 검증을 건너뜀                 |
+| `pull`  | `hhanoo/docker_images`의 `.github/docker-images.json`에 저장소가 있고, `source_ref` 이후 `docker/`가 바뀌지 않음 | Docker Hub 이미지를 받아 사용 |
+| `build` | 그 외                                                                                                            | `docker/Dockerfile`로 빌드    |
+
+- 저장소를 `/ros2_ws`에 마운트하고 entrypoint를 거치지 않습니다.
+- `import-deps`가 있으면 먼저 실행하고, 이어서 `build`를 실행합니다. `test: true`이면 `colcon test`까지 실행합니다.
+- `docker/config.sh`가 없으면 빈 파일을 만듭니다.
+
+`import-deps`는 `docker/commands.sh`에 두는 선택 함수로, 저장소 자신의 위치로 `vcs import`를 실행합니다.
+
+```bash
+import-deps() {
+  vcs import src < deps.repos
+}
+```
+
+#### 실패했을 때
+
+푸시 전에 실패하면(버전 계산, 버전 검사, 빌드 검증) 아무것도 푸시되지 않으므로 원인을 고치고 버튼을 다시 누르면 됩니다.  
+푸시 중 기본 브랜치가 바뀌어 거절되어도 `--atomic`이므로 태그가 올라가지 않습니다.  
+버튼 릴리즈 뒤에는 봇이 커밋을 만들었으므로 로컬 저장소에서 `git pull`이 필요합니다.
 
 </details>
 
@@ -450,7 +555,7 @@ git tag -f v1 'vX.Y.Z^{}' && git push -f origin v1
 
 ## 패키지 버전 검사
 
-릴리즈 워크플로우는 태그 푸시 시 모든 `package.xml`의 `<version>`을 이전 정식 릴리즈 태그의 버전과 비교합니다.
+릴리즈 워크플로우는 태그 푸시와 버튼 실행 시 모든 `package.xml`의 `<version>`을 이전 정식 릴리즈 태그의 버전과 비교합니다.
 
 **실패 조건**
 
