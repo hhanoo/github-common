@@ -168,8 +168,12 @@ jobs:
       - name: Select build image
         id: image
         run: |
-          curl -fsSL --retry 3 -o "${RUNNER_TEMP}/docker-images.json" \
-            https://raw.githubusercontent.com/hhanoo/docker_images/main/.github/docker-images.json
+          if grep -qE '^build\(\)' docker/commands.sh 2>/dev/null; then
+            curl -fsSL --retry 3 -o "${RUNNER_TEMP}/docker-images.json" \
+              https://raw.githubusercontent.com/hhanoo/docker_images/main/.github/docker-images.json
+          else
+            echo '[]' > "${RUNNER_TEMP}/docker-images.json"
+          fi
           OUT="$(bash .github-common/scripts/select_build_image.sh "${GITHUB_REPOSITORY}" "${RUNNER_TEMP}/docker-images.json")"
           echo "${OUT}" >> "$GITHUB_OUTPUT"
           if grep -qx 'mode=skip' <<< "${OUT}"; then
@@ -213,7 +217,16 @@ jobs:
           echo "- Build verification passed: ${MODE} (${IMAGE})" >> "$GITHUB_STEP_SUMMARY"
 
       # =======================================================================
-      # 7단계(버튼 실행): 버전 커밋과 태그를 한 번에 푸시
+      # 7단계: 커스텀 릴리즈 노트 생성
+      # - 공용 스크립트로 RELEASE_NOTES.md를 생성
+      # =======================================================================
+      - name: Generate release notes
+        env:
+          TAG_NAME: ${{ env.TAG_NAME }}
+        run: bash .github-common/scripts/generate_release_notes.sh
+
+      # =======================================================================
+      # 8단계(버튼 실행): 버전 커밋과 태그를 한 번에 푸시
       # - --atomic 이므로 기본 브랜치가 그 사이 바뀌어 거절되면 태그도 올라가지 않음
       # - 재시도나 강제 푸시를 하지 않고 그대로 실패시킴
       # =======================================================================
@@ -222,15 +235,6 @@ jobs:
         env:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: git push --atomic origin "HEAD:refs/heads/${DEFAULT_BRANCH}" "refs/tags/${TAG_NAME}"
-
-      # =======================================================================
-      # 8단계: 커스텀 릴리즈 노트 생성
-      # - 공용 스크립트로 RELEASE_NOTES.md를 생성
-      # =======================================================================
-      - name: Generate release notes
-        env:
-          TAG_NAME: ${{ env.TAG_NAME }}
-        run: bash .github-common/scripts/generate_release_notes.sh
 
       # =======================================================================
       # 9단계: GitHub Release 생성
