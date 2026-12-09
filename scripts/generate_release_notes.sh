@@ -4,11 +4,15 @@
 # Generate RELEASE_NOTES.md from commit subjects between tags
 # (태그 범위의 commit subject를 기반으로 RELEASE_NOTES.md 생성)
 #
+# Usage (대상 git 저장소를 작업 디렉터리로 하여 호출):
+#   TAG_NAME=<tag> bash .github-common/scripts/generate_release_notes.sh
+#
 # Input:
 #   - TAG_NAME environment variable
+#   - GITHUB_SERVER_URL, GITHUB_REPOSITORY environment variables
 #
 # Output:
-#   - RELEASE_NOTES.md
+#   - RELEASE_NOTES.md (작업 디렉터리)
 #
 # Supported commit subject formats:
 #   - [type] Subject
@@ -44,7 +48,7 @@ fi
 # 3) Collect commit subjects
 # (commit subject 수집)
 # =============================================================================
-COMMITS="$(git log ${RANGE} --pretty=format:'%s')"
+COMMITS="$(git log "${RANGE}" --pretty=format:'%s')"
 
 # =============================================================================
 # 4) Initialize temp files
@@ -180,6 +184,15 @@ done <<< "${COMMITS}"
   if [[ -s "${TMP_DIR}/docs.txt" ]]; then
     echo "## Documentation"
     sort -u "${TMP_DIR}/docs.txt"
+    echo
+  fi
+
+  # --- Maintenance (build + design + style + comment + tests + chores + rename + remove + setting 통합) ---
+  MAINT="$(cd "${TMP_DIR}" && cat build.txt design.txt style.txt comment.txt tests.txt \
+    chores.txt rename.txt remove.txt setting.txt | sort -u)"
+  if [[ -n "${MAINT}" ]]; then
+    echo "## Maintenance"
+    echo "${MAINT}"
     echo
   fi
 
