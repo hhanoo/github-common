@@ -63,6 +63,16 @@ jobs:
     runs-on: ${{ inputs.runner }}
 
     # =========================================================================
+    # 제한 시간과 동시 실행
+    # - 최근 가장 긴 job 이 49분이었으므로 2배 이상 여유를 둠
+    # - 같은 이미지의 빌드는 겹치지 않게 하되 진행 중인 빌드는 취소하지 않음
+    # =========================================================================
+    timeout-minutes: 120
+    concurrency:
+      group: docker-build-${{ matrix.repo }}-${{ matrix.tag }}
+      cancel-in-progress: false
+
+    # =========================================================================
     # 매트릭스 전략
     # - 호출 측에서 전달한 이미지 목록을 매트릭스로 병렬 빌드
     # - 하나의 이미지 빌드 실패가 다른 빌드에 영향을 주지 않도록 fail-fast 비활성화
@@ -85,6 +95,7 @@ jobs:
           repository: ${{ matrix.source_repo || github.repository }}
           ref: ${{ matrix.source_ref || '' }}
           token: ${{ secrets.SOURCE_REPO_TOKEN || github.token }}
+          persist-credentials: false
 
       # =======================================================================
       # 2단계: Docker Buildx 설정
