@@ -324,7 +324,7 @@ Actions 탭의 **Run workflow** 버튼으로 버전 계산, 버전 파일 수정
 
 ```yaml
 name: Release
-run-name: "${{ github.event_name == 'push' && format('Tag release {0}', github.ref_name) || inputs['e.g. 1.5.0'] != '' && format('Manual release: version {0}', inputs['e.g. 1.5.0']) || format('Manual release: {0} bump', (startsWith(inputs['from latest tag'], 'major') && 'major' || startsWith(inputs['from latest tag'], 'minor') && 'minor' || 'patch')) }}"
+run-name: "${{ github.event_name == 'push' && format('Tag release {0}', github.ref_name) || inputs['e.g. 1.5.0 makes tag v1.5.0'] != '' && format('Manual release: version {0}', inputs['e.g. 1.5.0 makes tag v1.5.0']) || format('Manual release: {0} bump', (startsWith(inputs['from latest tag, ▲ goes up by 1'], 'major') && 'major' || startsWith(inputs['from latest tag, ▲ goes up by 1'], 'minor') && 'minor' || 'patch')) }}"
 
 on:
   push:
@@ -332,15 +332,15 @@ on:
       - "v*"
   workflow_dispatch:
     inputs:
-      "from latest tag":
+      "from latest tag, ▲ goes up by 1":
         description: "Bump type"
         type: choice
         options:
-          - "patch: fix (1.2.3 → 1.2.4)"
-          - "minor: feature (1.2.3 → 1.3.0)"
-          - "major: breaking (1.2.3 → 2.0.0)"
-        default: "patch: fix (1.2.3 → 1.2.4)"
-      "e.g. 1.5.0":
+          - "patch: fix (x.y.▲)"
+          - "minor: feature (x.▲.0)"
+          - "major: breaking (▲.0.0)"
+        default: "patch: fix (x.y.▲)"
+      "e.g. 1.5.0 makes tag v1.5.0":
         description: "Exact version (optional)"
         type: string
         required: false
@@ -356,8 +356,8 @@ jobs:
   release:
     uses: hhanoo/github-common/.github/workflows/release-reusable.yml@v1
     with:
-      bump: ${{ startsWith(inputs['from latest tag'], 'major') && 'major' || startsWith(inputs['from latest tag'], 'minor') && 'minor' || 'patch' }}
-      version: ${{ inputs['e.g. 1.5.0'] }}
+      bump: ${{ startsWith(inputs['from latest tag, ▲ goes up by 1'], 'major') && 'major' || startsWith(inputs['from latest tag, ▲ goes up by 1'], 'minor') && 'minor' || 'patch' }}
+      version: ${{ inputs['e.g. 1.5.0 makes tag v1.5.0'] }}
 ```
 
 #### 입력
@@ -371,8 +371,10 @@ jobs:
 
 `bump`와 `version`은 버튼 실행에서만 쓰며, 태그 푸시에서는 무시합니다.
 
-호출 워크플로우의 버튼 입력 이름(`from latest tag`, `e.g. 1.5.0`)은 버튼 창에서 칸 아래 안내 문구로 보이도록 지은 것입니다. 호출 워크플로우는 선택한 항목의 첫 단어를 `bump`로, 직접 입력한 값을 `version`으로 넘깁니다.  
-명령줄에서는 `gh workflow run release.yml -f "from latest tag=minor: feature (1.2.3 → 1.3.0)"`처럼 항목 문구 전체를 넘깁니다.
+호출 워크플로우의 버튼 입력 이름(`from latest tag, ▲ goes up by 1`, `e.g. 1.5.0 makes tag v1.5.0`)은 버튼 창에서 칸 아래 안내 문구로 보이도록 지은 것입니다.  
+올릴 자리 항목은 최신 태그에서 ▲ 자리가 1 오르고 그 아래 자리가 0이 된다는 뜻이며, 직접 지정하는 버전은 `v` 없이 `1.5.0`처럼 입력합니다.  
+호출 워크플로우는 선택한 항목의 첫 단어를 `bump`로, 직접 입력한 값을 `version`으로 넘깁니다.  
+명령줄에서는 `gh workflow run release.yml -f "from latest tag, ▲ goes up by 1=minor: feature (x.▲.0)"`처럼 항목 문구 전체를 넘깁니다.
 
 #### 실행 순서
 
@@ -455,69 +457,60 @@ fix: 로그인 시 토큰 만료 오류 수정
 
 #### 커밋 타입 분류표
 
-| 커밋 타입                      | 릴리즈 노트 섹션 | 공개 여부 |
-| ------------------------------ | ---------------- | --------- |
-| `feature`, `feat`              | Features         | 공개      |
-| `fix`                          | Fixes            | 공개      |
-| `perf`                         | Improvements     | 공개      |
-| `refactor`                     | Improvements     | 공개      |
-| `cleanup`                      | Improvements     | 공개      |
-| `docs`, `doc`                  | Documentation    | 공개      |
-| `!breaking change`, `breaking` | Breaking Changes | 공개      |
-| `!hotfix`, `hotfix`            | Hotfix           | 공개      |
-| `build`                        | --               | 내부      |
-| `design`                       | --               | 내부      |
-| `style`                        | --               | 내부      |
-| `comment`                      | --               | 내부      |
-| `test`, `tests`                | --               | 내부      |
-| `chore`                        | --               | 내부      |
-| `rename`                       | --               | 내부      |
-| `remove`                       | --               | 내부      |
-| `setting`, `settings`          | --               | 내부      |
-| `merge`                        | --               | 내부      |
+| 커밋 타입                      | 릴리즈 노트 섹션 |
+| ------------------------------ | ---------------- |
+| `feature`, `feat`              | Features         |
+| `fix`                          | Fixes            |
+| `perf`                         | Improvements     |
+| `refactor`                     | Improvements     |
+| `cleanup`                      | Improvements     |
+| `docs`, `doc`                  | Documentation    |
+| `!breaking change`, `breaking` | Breaking Changes |
+| `!hotfix`, `hotfix`            | Hotfix           |
+| `build`                        | Maintenance      |
+| `design`                       | Maintenance      |
+| `style`                        | Maintenance      |
+| `comment`                      | Maintenance      |
+| `test`, `tests`                | Maintenance      |
+| `chore`                        | Maintenance      |
+| `rename`                       | Maintenance      |
+| `remove`                       | Maintenance      |
+| `setting`, `settings`          | Maintenance      |
+| `merge`                        | 넣지 않음        |
+
+`merge` 커밋, 형식을 따르지 않는 커밋, 버튼 릴리즈가 만드는 `Bump package versions to …` 커밋은 노트에 넣지 않습니다.  
+`Maintenance`를 뺀 절이 하나도 없으면 첫 줄 아래에 `No user-facing changes in this release.`를 적습니다.
 
 </details>
 
 <details>
 <summary><b>릴리즈 노트 출력 구조</b></summary>
 
-생성되는 `RELEASE_NOTES.md`는 다음 구조를 따릅니다.
+생성되는 `RELEASE_NOTES.md`는 다음 구조를 따르며, 각 절의 항목은 오래된 커밋부터 나열하고 끝에 커밋으로 이동하는 짧은 해시 링크를 붙입니다.
 
 ```markdown
-## v1.2.0
-
 Changes since `v1.1.0`.
 
-### Breaking Changes
+## Breaking Changes
 
-- 기존 API 응답 형식 변경
+- Change API response format ([a1b2c3d](https://github.com/<owner>/<repo>/commit/a1b2c3d...))
 
-### Hotfix
+## Features
 
-- 결제 금액 계산 오류 긴급 수정
+- Add user authentication ([b2c3d4e](https://github.com/<owner>/<repo>/commit/b2c3d4e...))
 
-### Features
+## Fixes
 
-- 사용자 인증 기능 추가
+- Fix token expiry on login ([c3d4e5f](https://github.com/<owner>/<repo>/commit/c3d4e5f...))
 
-### Fixes
+## Maintenance
 
-- 로그인 시 토큰 만료 오류 수정
-
-### Improvements
-
-- 데이터베이스 쿼리 최적화
-
-### Documentation
-
-- API 문서 업데이트
+- Pin base image tag ([d4e5f6a](https://github.com/<owner>/<repo>/commit/d4e5f6a...))
 
 ---
 
-Full Changelog: `v1.1.0...v1.2.0`
+**Full Changelog**: https://github.com/<owner>/<repo>/compare/v1.1.0...v1.2.0
 ```
-
-공개 섹션에 해당하는 변경사항이 없으면 "No user-facing changes in this release."가 출력됩니다.
 
 </details>
 
