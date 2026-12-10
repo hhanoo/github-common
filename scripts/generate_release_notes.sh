@@ -49,9 +49,9 @@ fi
 # =============================================================================
 # 3) Collect commits (oldest first)
 # (commit 수집, 오래된 것부터)
-# - "%h %s": short hash + subject
+# - "%H %s": full hash + subject
 # =============================================================================
-COMMITS="$(git log --reverse "${RANGE}" --pretty=format:'%h %s')"
+COMMITS="$(git log --reverse "${RANGE}" --pretty=format:'%H %s')"
 
 # =============================================================================
 # 4) Initialize temp files
@@ -112,7 +112,7 @@ while IFS=' ' read -r HASH line; do
     merge) SECTION="merge" ;;
     *) SECTION="others" ;;
   esac
-  echo "- ${SUBJECT} (${HASH})" >> "${TMP_DIR}/${SECTION}.txt"
+  echo "- ${SUBJECT} ([${HASH:0:7}](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/commit/${HASH}))" >> "${TMP_DIR}/${SECTION}.txt"
 done <<< "${COMMITS}"
 
 # =============================================================================
