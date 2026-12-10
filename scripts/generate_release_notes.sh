@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 
 # =============================================================================
-# Generate RELEASE_NOTES.md from commit subjects between tags
-# (태그 범위의 commit subject를 기반으로 RELEASE_NOTES.md 생성)
+# Generate RELEASE_NOTES.md from commits between tags
+# (태그 범위의 commit을 기반으로 RELEASE_NOTES.md 생성)
+# - Entries are listed oldest first, each followed by its short commit hash
+# - Version bump commits ("Bump package versions to ...") are skipped
 #
 # Usage (대상 git 저장소를 작업 디렉터리로 하여 호출):
 #   TAG_NAME=<tag> bash .github-common/scripts/generate_release_notes.sh
@@ -45,45 +47,32 @@ else
 fi
 
 # =============================================================================
-# 3) Collect commit subjects
-# (commit subject 수집)
+# 3) Collect commits (oldest first)
+# (commit 수집, 오래된 것부터)
+# - "%h %s": short hash + subject
 # =============================================================================
-COMMITS="$(git log "${RANGE}" --pretty=format:'%s')"
+COMMITS="$(git log --reverse "${RANGE}" --pretty=format:'%h %s')"
 
 # =============================================================================
 # 4) Initialize temp files
-# (카테고리별 임시 파일 초기화)
+# (섹션별 임시 파일 초기화)
 # - mktemp으로 임시 디렉토리를 만들어 작업 디렉토리 오염 방지
 # - trap으로 스크립트 종료 시 자동 정리
 # =============================================================================
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "${TMP_DIR}"' EXIT
 
-: > "${TMP_DIR}/features.txt"
-: > "${TMP_DIR}/fixes.txt"
-: > "${TMP_DIR}/perf.txt"
-: > "${TMP_DIR}/build.txt"
-: > "${TMP_DIR}/design.txt"
-: > "${TMP_DIR}/style.txt"
-: > "${TMP_DIR}/refactor.txt"
-: > "${TMP_DIR}/cleanup.txt"
-: > "${TMP_DIR}/comment.txt"
-: > "${TMP_DIR}/docs.txt"
-: > "${TMP_DIR}/tests.txt"
-: > "${TMP_DIR}/chores.txt"
-: > "${TMP_DIR}/rename.txt"
-: > "${TMP_DIR}/remove.txt"
-: > "${TMP_DIR}/setting.txt"
-: > "${TMP_DIR}/breaking.txt"
-: > "${TMP_DIR}/hotfix.txt"
-: > "${TMP_DIR}/merge.txt"
-: > "${TMP_DIR}/others.txt"
+for section in breaking hotfix features fixes improvements docs maintenance merge others; do
+  : > "${TMP_DIR}/${section}.txt"
+done
 
 # =============================================================================
-# 5) Normalize and classify commit subjects
-# (commit subject 정규화 및 분류)
+# 5) Normalize and classify commits
+# (commit 정규화 및 분류)
+# - Entries keep commit order and end with the short hash
+# - Skip the release bot's version bump commits
 # =============================================================================
-while IFS= read -r line; do
+while IFS=' ' read -r HASH line; do
   [[ -z "${line}" ]] && continue
 
   TYPE="others"
@@ -100,6 +89,11 @@ while IFS= read -r line; do
     SUBJECT="${BASH_REMATCH[2]}"
   fi
 
+  # Skip version bump commits (버전 올림 commit 제외)
+  if [[ "${SUBJECT}" == "Bump package versions to "* ]]; then
+    continue
+  fi
+
   # Normalize type text (type 문자열 정규화)
   # - 앞뒤 공백 제거 (bash 내장)
   # - 소문자 변환 (bash 4.0+, GitHub Actions runner 호환)
@@ -108,34 +102,26 @@ while IFS= read -r line; do
   TYPE="${TYPE,,}"
 
   case "${TYPE}" in
-    feature|feat) echo "- ${SUBJECT}" >> "${TMP_DIR}/features.txt" ;;
-    fix) echo "- ${SUBJECT}" >> "${TMP_DIR}/fixes.txt" ;;
-    perf) echo "- ${SUBJECT}" >> "${TMP_DIR}/perf.txt" ;;
-    build) echo "- ${SUBJECT}" >> "${TMP_DIR}/build.txt" ;;
-    design) echo "- ${SUBJECT}" >> "${TMP_DIR}/design.txt" ;;
-    style) echo "- ${SUBJECT}" >> "${TMP_DIR}/style.txt" ;;
-    refactor) echo "- ${SUBJECT}" >> "${TMP_DIR}/refactor.txt" ;;
-    cleanup) echo "- ${SUBJECT}" >> "${TMP_DIR}/cleanup.txt" ;;
-    comment) echo "- ${SUBJECT}" >> "${TMP_DIR}/comment.txt" ;;
-    docs|doc) echo "- ${SUBJECT}" >> "${TMP_DIR}/docs.txt" ;;
-    test|tests) echo "- ${SUBJECT}" >> "${TMP_DIR}/tests.txt" ;;
-    chore) echo "- ${SUBJECT}" >> "${TMP_DIR}/chores.txt" ;;
-    rename) echo "- ${SUBJECT}" >> "${TMP_DIR}/rename.txt" ;;
-    remove) echo "- ${SUBJECT}" >> "${TMP_DIR}/remove.txt" ;;
-    setting|settings) echo "- ${SUBJECT}" >> "${TMP_DIR}/setting.txt" ;;
-    "!breaking change"|breaking) echo "- ${SUBJECT}" >> "${TMP_DIR}/breaking.txt" ;;
-    "!hotfix"|hotfix) echo "- ${SUBJECT}" >> "${TMP_DIR}/hotfix.txt" ;;
-    merge) echo "- ${SUBJECT}" >> "${TMP_DIR}/merge.txt" ;;
-    *) echo "- ${SUBJECT}" >> "${TMP_DIR}/others.txt" ;;
+    "!breaking change"|breaking) SECTION="breaking" ;;
+    "!hotfix"|hotfix) SECTION="hotfix" ;;
+    feature|feat) SECTION="features" ;;
+    fix) SECTION="fixes" ;;
+    perf|refactor|cleanup) SECTION="improvements" ;;
+    docs|doc) SECTION="docs" ;;
+    build|design|style|comment|test|tests|chore|rename|remove|setting|settings) SECTION="maintenance" ;;
+    merge) SECTION="merge" ;;
+    *) SECTION="others" ;;
   esac
+  echo "- ${SUBJECT} (${HASH})" >> "${TMP_DIR}/${SECTION}.txt"
 done <<< "${COMMITS}"
 
 # =============================================================================
 # 6) Build RELEASE_NOTES.md
 # (간결한 공개용 릴리즈 노트 생성)
-# - Expose only major sections
-# - Group perf/refactor/cleanup into Improvements
-# - Hide internal/noisy sections from public release notes
+# - Expose only major sections, each in commit order (oldest first)
+# - Perf/refactor/cleanup are grouped into Improvements
+# - Hide internal/noisy sections (merge, others) from public release notes
+# - Print the "no user-facing changes" line before the sections
 # =============================================================================
 {
   if [[ -n "${PREV_TAG}" ]]; then
@@ -145,65 +131,29 @@ done <<< "${COMMITS}"
   fi
   echo
 
-  # --- Breaking ---
-  if [[ -s "${TMP_DIR}/breaking.txt" ]]; then
-    echo "## Breaking Changes"
-    sort -u "${TMP_DIR}/breaking.txt"
-    echo
-  fi
-
-  # --- Hotfix ---
-  if [[ -s "${TMP_DIR}/hotfix.txt" ]]; then
-    echo "## Hotfix"
-    sort -u "${TMP_DIR}/hotfix.txt"
-    echo
-  fi
-
-  # --- Features ---
-  if [[ -s "${TMP_DIR}/features.txt" ]]; then
-    echo "## Features"
-    sort -u "${TMP_DIR}/features.txt"
-    echo
-  fi
-
-  # --- Fixes ---
-  if [[ -s "${TMP_DIR}/fixes.txt" ]]; then
-    echo "## Fixes"
-    sort -u "${TMP_DIR}/fixes.txt"
-    echo
-  fi
-
-  # --- Improvements (perf + refactor + cleanup 통합) ---
-  if [[ -s "${TMP_DIR}/perf.txt" || -s "${TMP_DIR}/refactor.txt" || -s "${TMP_DIR}/cleanup.txt" ]]; then
-    echo "## Improvements"
-    cat "${TMP_DIR}/perf.txt" "${TMP_DIR}/refactor.txt" "${TMP_DIR}/cleanup.txt" 2>/dev/null | sort -u
-    echo
-  fi
-
-  # --- Documentation ---
-  if [[ -s "${TMP_DIR}/docs.txt" ]]; then
-    echo "## Documentation"
-    sort -u "${TMP_DIR}/docs.txt"
-    echo
-  fi
-
-  # --- Maintenance (build + design + style + comment + tests + chores + rename + remove + setting 통합) ---
-  MAINT="$(cd "${TMP_DIR}" && cat build.txt design.txt style.txt comment.txt tests.txt \
-    chores.txt rename.txt remove.txt setting.txt | sort -u)"
-  if [[ -n "${MAINT}" ]]; then
-    echo "## Maintenance"
-    echo "${MAINT}"
-    echo
-  fi
-
   # --- Fallback: 공개 섹션이 하나도 없을 때 ---
   if [[ ! -s "${TMP_DIR}/breaking.txt" && ! -s "${TMP_DIR}/hotfix.txt" && \
         ! -s "${TMP_DIR}/features.txt" && ! -s "${TMP_DIR}/fixes.txt" && \
-        ! -s "${TMP_DIR}/perf.txt" && ! -s "${TMP_DIR}/refactor.txt" && \
-        ! -s "${TMP_DIR}/cleanup.txt" && ! -s "${TMP_DIR}/docs.txt" ]]; then
+        ! -s "${TMP_DIR}/improvements.txt" && ! -s "${TMP_DIR}/docs.txt" ]]; then
     echo "No user-facing changes in this release."
     echo
   fi
+
+  # --- Sections (섹션 출력) ---
+  print_section() {
+    if [[ -s "${TMP_DIR}/$2.txt" ]]; then
+      echo "## $1"
+      cat "${TMP_DIR}/$2.txt"
+      echo
+    fi
+  }
+  print_section "Breaking Changes" breaking
+  print_section "Hotfix" hotfix
+  print_section "Features" features
+  print_section "Fixes" fixes
+  print_section "Improvements" improvements
+  print_section "Documentation" docs
+  print_section "Maintenance" maintenance
 
   if [[ -n "${PREV_TAG}" ]]; then
     echo "---"
